@@ -69,6 +69,19 @@ jobs:
 
   publish_on_npm:
     runs-on: ubuntu-latest
+    # Runs after a new GitHub release. Can also be started manually on main to
+    # retry publishing a version whose GitHub release already exists.
+    if: |
+      !cancelled() &&
+      needs.check_if_version_upgraded.result == 'success' &&
+      (
+        needs.create_github_release.result == 'success' ||
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      )
+    # Authenticate using npm trusted publishing (OIDC), no token needed
+    permissions:
+      contents: read
+      id-token: write
     needs:
       - create_github_release
       - check_if_version_upgraded
@@ -79,7 +92,6 @@ jobs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .nvmrc
-        registry-url: https://registry.npmjs.org/
     - uses: bahmutov/npm-install@20216767ca67f0f7b4d095dc5859c5700a6581cb # v1.12.1
     - run: |
         yarn run build
@@ -89,16 +101,11 @@ jobs:
           echo "This version is already published"
           exit 0
         fi
-        if [ "$NODE_AUTH_TOKEN" = "" ]; then
-          echo "Can't publish on NPM, You must first create a secret called NPM_TOKEN that contains your NPM auth token. https://help.github.com/en/actions/automating-your-workflow-with-github-actions/creating-and-using-encrypted-secrets"
-          false
-        fi
         EXTRA_ARGS=""
         if [ "$IS_BETA" = "true" ]; then
             EXTRA_ARGS="--tag beta"
         fi
         npm publish $EXTRA_ARGS
       env:
-        NODE_AUTH_TOKEN: ${{secrets.NPM_TOKEN}}
         VERSION: ${{ needs.check_if_version_upgraded.outputs.to_version }}
         IS_BETA: ${{ needs.check_if_version_upgraded.outputs.is_release_beta }}
